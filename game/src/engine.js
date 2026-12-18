@@ -42,17 +42,41 @@ export function newDuel(seed, options = {}) {
   const state = {
     seed, rng, round: 1, turn: 'player', phase: 'play',
     gildedLane: Math.floor(rng() * LANES),
-    log: [], winner: null, stats: { playerDamage: 0, foeDamage: 0, cardsPlayed: 0 },
+    log: [], winner: null,
+    stats: { playerDamage: 0, foeDamage: 0, cardsPlayed: 0,
+             maxGildedStrike: 0, resonanceCount: 0, wagerWon: false },
     difficulty: options.difficulty || 'regular',
-    player: newDuelist('You', buildDeck(rng)),
-    foe: newDuelist('Madame Aurelia', buildDeck(rng)),
+    keeperRule: options.keeperRule || null,
+    relics: options.relics || [],
+    ledgerUsedRound: 0,
+    player: newDuelist('You', buildDeck(rng, { extras: options.drafted || [] })),
+    foe: newDuelist(options.foeName || 'Madame Aurelia',
+                    buildDeck(rng, { suitBias: options.suitBias || null })),
   };
-  if (state.difficulty === 'guest') state.foe.life = 16;
-  if (state.difficulty === 'high-roller') { state.foe.life = 24; state.player.life = 18; }
-  for (let i = 0; i < OPENING_HAND; i++) { drawCard(state, 'player'); drawCard(state, 'foe'); }
+  if (options.foeLife) state.foe.life = options.foeLife;
+  if (options.playerLife) state.player.life = options.playerLife;
+  if (state.difficulty === 'guest' && !options.foeLife) state.foe.life = 16;
+  if (state.difficulty === 'high-roller' && !options.foeLife) {
+    state.foe.life = 24; state.player.life = 18;
+  }
+  if (state.relics.includes('second-candle')) state.player.life += 4;
+  const opening = OPENING_HAND + (state.relics.includes('second-candle') ? 1 : 0);
+  for (let i = 0; i < opening; i++) drawCard(state, 'player');
+  for (let i = 0; i < OPENING_HAND; i++) drawCard(state, 'foe');
   beginTurn(state, 'player');
   log(state, `The salon dims its candles. Lane ${state.gildedLane + 1} is gilded this round.`);
   return state;
+}
+
+export function hasRelic(state, id) { return (state.relics || []).includes(id); }
+
+// What a card actually costs this duelist right now: Gilded Gloves
+// make the player's creatures 1 cheaper into the gilded lane.
+export function effectiveCost(state, who, card, lane = null) {
+  let cost = card.cost;
+  if (who === 'player' && card.kind === 'creature' && lane === state.gildedLane &&
+      hasRelic(state, 'gilded-gloves')) cost -= 1;
+  return Math.max(0, cost);
 }
 
 export function log(state, text) {
@@ -86,6 +110,10 @@ function beginTurn(state, who) {
   d.suitsPlayedThisTurn = {};
   for (const slot of d.lanes) if (slot) slot.ready = true;
   if (state.round > 1 || who === 'foe') drawCard(state, who);
+  if (who === 'player' && state.round > 1 && hasRelic(state, 'sommelier-key')) {
+    drawCard(state, who);
+    log(state, "The Sommelier's Key turns: you draw an extra card.");
+  }
 }
 
 // Can `who` legally play hand card `handIndex` right now (into `lane`
@@ -95,7 +123,7 @@ export function canPlay(state, who, handIndex, lane = null) {
   if (state.turn !== who) return false;
   const d = state[who];
   const card = cardById(d.hand[handIndex]);
-  if (!card || card.cost > d.energy) return false;
+  if (!card || effectiveCost(state, who, card, lane) > d.energy) return false;
   if (card.kind === 'creature') {
     return lane !== null && lane >= 0 && lane < LANES && d.lanes[lane] === null;
   }
@@ -119,18 +147,31 @@ export function playCard(state, who, handIndex, lane = null) {
   const foe = state[who === 'player' ? 'foe' : 'player'];
   const [id] = d.hand.splice(handIndex, 1);
   const card = cardById(id);
-  d.energy -= card.cost;
+  d.energy -= effectiveCost(state, who, card, lane);
   state.stats.cardsPlayed++;
   const resonance = (d.suitsPlayedThisTurn[card.suit] || 0) >= 1;
+  const resonanceBonus = resonance
+    ? (who === 'player' && hasRelic(state, 'marked-deck') ? 2 : 1) : 0;
   d.suitsPlayedThisTurn[card.suit] = (d.suitsPlayedThisTurn[card.suit] || 0) + 1;
-  if (resonance) log(state, `${card.name} resonates with the ${card.suit} suit (+1).`);
+  if (resonance) {
+    if (who === 'player') state.stats.resonanceCount++;
+    log(state, `${card.name} resonates with the ${card.suit} suit (+${resonanceBonus}).`);
+  }
 
   if (card.kind === 'creature') {
-    const bonus = resonance ? 1 : 0;
+    const bonus = resonanceBonus;
+    const keywords = [...card.keywords];
+    // Keeper house rules bend how her creatures arrive.
+    if (who === 'foe' && state.keeperRule === 'moon-ward' && !keywords.includes('ward')) {
+      keywords.push('ward');
+    }
+    if (who === 'foe' && state.keeperRule === 'tide-swift' && !keywords.includes('swift')) {
+      keywords.push('swift');
+    }
     d.lanes[lane] = {
       cardId: id, power: card.power + bonus, health: card.health + bonus,
-      maxHealth: card.health + bonus, keywords: [...card.keywords],
-      ready: card.keywords.includes('swift'), wardUp: card.keywords.includes('ward'),
+      maxHealth: card.health + bonus, keywords,
+      ready: keywords.includes('swift'), wardUp: keywords.includes('ward'),
       frozen: false, justPlayed: true,
     };
     log(state, `${d.name} plays ${card.name} (${card.power + bonus}/${card.health + bonus}) in lane ${lane + 1}.`);
@@ -139,7 +180,7 @@ export function playCard(state, who, handIndex, lane = null) {
   }
 
   d.discard.push(id);
-  const amount = card.amount + (resonance ? 1 : 0);
+  const amount = card.amount + resonanceBonus;
   events.push({ type: 'play-trick', who, lane, cardId: id, resonance });
   if (card.effect === 'damage') {
     log(state, `${d.name} casts ${card.name} for ${amount}.`);
@@ -164,6 +205,18 @@ export function playCard(state, who, handIndex, lane = null) {
     d.life -= 3; d.wager = true;
     log(state, `${d.name} stakes 3 life on the next exchange.`);
     checkWinner(state);
+  } else if (card.effect === 'sweep') {
+    log(state, `${d.name} casts ${card.name}: every opposing lane takes ${amount}.`);
+    const foeWho = who === 'player' ? 'foe' : 'player';
+    for (let l = 0; l < LANES; l++) {
+      if (foe.lanes[l]) events.push(...damageCreature(state, foeWho, l, amount, card.name));
+    }
+  } else if (card.effect === 'rally') {
+    log(state, `${card.name}: every creature ${d.name} holds rises +${amount}/+${amount}.`);
+    for (const slot of d.lanes) {
+      if (slot) { slot.power += amount; slot.health += amount; slot.maxHealth += amount; }
+    }
+    events.push({ type: 'rally', who, amount });
   }
   return events;
 }
@@ -193,6 +246,12 @@ export function damageCreature(state, ownerWho, lane, amount, sourceName) {
 
 function damageFace(state, who, amount, sourceName) {
   const d = state[who];
+  if (who === 'player' && hasRelic(state, 'iron-ledger') &&
+      state.ledgerUsedRound !== state.round && amount > 0) {
+    state.ledgerUsedRound = state.round;
+    amount = Math.max(0, amount - 2);
+    log(state, 'The Iron Ledger writes off 2 of the damage.');
+  }
   d.life -= amount;
   if (who === 'foe') state.stats.playerDamage += amount; else state.stats.foeDamage += amount;
   log(state, `${sourceName} strikes ${d.name} for ${amount}.`);
@@ -236,7 +295,13 @@ export function strikePhase(state, who) {
     }
     slot.ready = false;
     const gilded = lane === state.gildedLane;
-    const power = slot.power * (gilded ? 2 : 1);
+    // Aurelia's Gilded Crown triples her gilded strike; the Brass
+    // Bell relic adds +2 to yours. Everyone else doubles, as law.
+    let power = slot.power * (gilded ? (who === 'foe' && state.keeperRule === 'gilded-crown' ? 3 : 2) : 1);
+    if (gilded && who === 'player' && hasRelic(state, 'brass-bell')) power += 2;
+    if (gilded && who === 'player') {
+      state.stats.maxGildedStrike = Math.max(state.stats.maxGildedStrike, power);
+    }
     const name = cardById(slot.cardId).name;
     events.push({ type: 'strike', who, lane, power, gilded });
     const defender = foe.lanes[lane];
@@ -261,6 +326,7 @@ export function strikePhase(state, who) {
   if (d.wager && !state.winner) {
     d.wager = false;
     if (faceDealt >= 4) {
+      if (who === 'player') state.stats.wagerWon = true;
       d.life = Math.min(STARTING_LIFE + 4, d.life + 6);
       log(state, `The wager pays: ${d.name} gains 6 life.`);
       events.push({ type: 'wager-won', who });
@@ -362,6 +428,15 @@ export function aiChooseMove(state) {
         const score = card.amount * 1.6 + (lane === state.gildedLane ? 2 : 0);
         if (score > bestScore) { bestScore = score; best = { handIndex: i, lane }; }
       }
+    } else if (card.effect === 'sweep') {
+      const targets = player.lanes.filter(Boolean);
+      const kills = targets.filter((s) => !s.wardUp && card.amount >= s.health).length;
+      const score = targets.length * card.amount * 0.8 + kills * 4;
+      if (score > bestScore && canPlay(state, 'foe', i)) { bestScore = score; best = { handIndex: i, lane: null }; }
+    } else if (card.effect === 'rally') {
+      const held = foe.lanes.filter(Boolean).length;
+      const score = held * card.amount * 2.2;
+      if (score > bestScore && canPlay(state, 'foe', i)) { bestScore = score; best = { handIndex: i, lane: null }; }
     } else if (card.effect === 'heal') {
       const score = foe.life <= 10 ? 6 : foe.life <= 15 ? 2 : -1;
       if (score > bestScore && canPlay(state, 'foe', i)) { bestScore = score; best = { handIndex: i, lane: null }; }
@@ -377,6 +452,20 @@ export function aiChooseMove(state) {
     }
   }
   return best;
+}
+
+// What each ready creature will strike for if the bell rang now —
+// the table paints this as a preview chip over every lane, so the
+// rotating gilded wager is readable at a glance.
+export function strikePreview(state, who) {
+  return state[who].lanes.map((slot, lane) => {
+    if (!slot || !slot.ready || slot.frozen) return 0;
+    const gilded = lane === state.gildedLane;
+    let power = slot.power * (gilded
+      ? (who === 'foe' && state.keeperRule === 'gilded-crown' ? 3 : 2) : 1);
+    if (gilded && who === 'player' && hasRelic(state, 'brass-bell')) power += 2;
+    return power;
+  });
 }
 
 // A compact, judge-readable summary of a duel in progress.
