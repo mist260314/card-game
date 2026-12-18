@@ -193,7 +193,7 @@ export function renderLegend() {
     .join('');
 }
 
-export function floatNumber(laneElNode, text, color) {
+export function floatNumber(laneElNode, text, color, frozen = false) {
   if (!laneElNode) return;
   const el = document.createElement('div');
   el.className = 'float-num';
@@ -202,8 +202,14 @@ export function floatNumber(laneElNode, text, color) {
   el.style.left = '50%';
   el.style.top = '34%';
   el.style.transform = 'translateX(-50%)';
+  if (frozen) { // screenshot staging: hold the number mid-flight
+    el.style.animation = 'none';
+    el.style.fontSize = '34px';
+    el.style.whiteSpace = 'nowrap';
+    el.style.zIndex = '40';
+  }
   laneElNode.appendChild(el);
-  setTimeout(() => el.remove(), 1200);
+  if (!frozen) setTimeout(() => el.remove(), 1200);
 }
 
 export function laneNode(who, lane) {
