@@ -5,7 +5,7 @@
 
 import { SUITS, KEYWORDS, cardById } from './cards.js';
 import { portraitSvg, cardBackSvg } from './art.js';
-import { MAX_ENERGY } from './engine.js';
+import { MAX_ENERGY, strikePreview, effectiveCost } from './engine.js';
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -22,6 +22,8 @@ export function rulesText(card) {
     case 'heal':   return `Restore ${card.amount} life.`;
     case 'energy': return `Gain ${card.amount} energy this turn.`;
     case 'wager':  return 'Stake 3 life: strike for 4+ face damage, gain 6.';
+    case 'sweep':  return `Deal ${card.amount} to every opposing creature.`;
+    case 'rally':  return `Every creature you hold gains +${card.amount}/+${card.amount}.`;
     default: return '';
   }
 }
@@ -49,11 +51,13 @@ export function cardEl(card, slot = null, extraClass = '') {
          <div class="stat health ${slot && slot.health < slot.maxHealth ? 'hurt' : ''}" title="Health">${slot ? slot.health : card.health}</div>
        </div>`
     : '';
+  el.dataset.suit = card.suit;
   el.innerHTML = `
     <div class="art">${portraitSvg(card)}</div>
     <div class="shade"></div>
     <div class="cost" title="Energy cost">${card.cost}</div>
     <div class="suit" style="color:${suit.hue}" title="${suit.name}">${suit.glyph}</div>
+    <div class="rarity ${card.rarity}" title="${card.rarity}">${card.rarity === 'legend' ? '◆◆◆' : card.rarity === 'rare' ? '◆◆' : '◆'}</div>
     ${badges.length ? `<div class="badge">${badges.map((b) => `<span>${b}</span>`).join('')}</div>` : ''}
     <div class="name">${card.name}</div>
     <div class="rules">${rulesText(card)}</div>
@@ -88,7 +92,7 @@ function duelistBar(who, d, isFoe) {
     <div class="portrait">${isFoe ? '♛' : '♞'}</div>
     <div class="who">
       <div class="nm">${d.name}</div>
-      <div class="role">${isFoe ? 'Keeper of the Salon' : 'Challenger at the gilded table'}</div>
+      <div class="role">${isFoe ? (d.role || 'Keeper of the Salon') : 'Challenger at the gilded table'}</div>
     </div>
     <div class="life ${d.life <= 6 ? 'low' : ''}"><span class="heart">♥</span>${d.life}</div>
     ${energyPips(d)}
@@ -110,6 +114,14 @@ function laneEl(state, who, lane, targetable) {
   el.dataset.who = who;
   el.dataset.lane = lane;
   el.innerHTML = `<div class="lane-name">${LANE_NAMES[lane]}${lane === state.gildedLane ? ' ✦ gilded ✦' : ''}</div>`;
+  const preview = strikePreview(state, who)[lane];
+  if (slot && preview > 0) {
+    const chip = document.createElement('div');
+    chip.className = 'strike-chip' + (lane === state.gildedLane ? ' gilded' : '');
+    chip.textContent = who === 'player' ? `${preview} DMG ▲` : `${preview} DMG ▼`;
+    chip.title = `Strikes for ${preview} when the bell rings`;
+    el.appendChild(chip);
+  }
   if (slot) {
     el.appendChild(cardEl(cardById(slot.cardId), slot));
   } else {
@@ -131,7 +143,7 @@ export function renderTable(state, view = {}) {
   // The player's own bar rides inside the hand row's right side instead:
   // lanes + hand already say who you are; life and energy live by the bell.
   $('#round-lab').textContent =
-    `Round ${state.round} · ${state.turn === 'player' ? 'Your move' : 'Madame Aurelia moves'}`;
+    `${state.eveningLabel ? state.eveningLabel + ' · ' : ''}Round ${state.round} · ${state.turn === 'player' ? 'Your move' : state.foe.name + ' moves'}`;
 
   const foeLanes = $('#foe-lanes');
   foeLanes.replaceChildren(...[0, 1, 2].map((lane) =>
@@ -145,11 +157,12 @@ export function renderTable(state, view = {}) {
   const n = state.player.hand.length;
   hand.replaceChildren(...state.player.hand.map((id, i) => {
     const card = cardById(id);
-    const affordable = card.cost <= state.player.energy && state.turn === 'player' && !state.winner;
+    const affordable = effectiveCost(state, 'player', card, state.gildedLane) <= state.player.energy &&
+      state.turn === 'player' && !state.winner;
     const el = cardEl(card, null, affordable ? 'playable' : 'unaffordable');
     if (i === selected) el.classList.add('selected');
     const mid = (n - 1) / 2;
-    el.style.transform = `rotate(${(i - mid) * 4.5}deg) translateY(${Math.abs(i - mid) * 7}px)`;
+    el.style.transform = `rotate(${(i - mid) * 2.6}deg) translateY(${Math.abs(i - mid) * 4}px)`;
     el.style.zIndex = i;
     el.dataset.handIndex = i;
     const resonance = (state.player.suitsPlayedThisTurn[card.suit] || 0) >= 1;
@@ -189,8 +202,16 @@ export function renderPlayerChip(state) {
 
 export function renderLegend() {
   $('#legend').innerHTML = Object.entries(KEYWORDS)
-    .map(([k, text]) => `<div><b>${k[0].toUpperCase() + k.slice(1)}</b> — ${text.split('— ')[1]}</div>`)
-    .join('');
+    .map(([k, text]) => `<span title="${text}"><b>${k[0].toUpperCase() + k.slice(1)}</b></span>`)
+    .join(' · ') +
+    '<div style="margin-top:5px">Hover a keyword for its rule. ' +
+    'Gilded lane strikes double · resonance +1 · sweep hits every lane.</div>';
+}
+
+// The campaign strip in the rail: evening, keeper rule, relics held.
+export function renderCampaignStrip(html) {
+  const el = document.querySelector('#campaign-strip');
+  if (el) el.innerHTML = html;
 }
 
 export function floatNumber(laneElNode, text, color, frozen = false) {
