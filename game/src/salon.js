@@ -2,24 +2,25 @@
 // keeper roster that frames every duel. Pure data + tiny helpers;
 // rendering lives in main.js so this module stays testable.
 
+// The three keepers of the Three Evenings campaign, in run order.
 export const KEEPERS = [
   {
-    id: 'aurelia', name: 'Madame Aurelia', title: 'Keeper of the Salon',
-    glyph: '♛', life: 20,
-    creed: 'Every lane is a wager. She merely collects.',
-    style: 'Balanced — removal held, gilded lane contested.',
-  },
-  {
-    id: 'perigee', name: 'Madame Perigee', title: 'The Moon Accountant',
-    glyph: '☾', life: 20,
+    id: 'perigee', name: 'Madame Perigee', title: 'The Moon Accountant · Evening I',
+    glyph: '☾', life: 18,
     creed: 'She counts your cards the way moons count tides.',
-    style: 'Patient — Guard walls, Drain engines, late legends.',
+    style: 'Moonlit Wards — her creatures arrive warded.',
   },
   {
-    id: 'undertow', name: 'Admiral Undertow', title: 'The Drowned Host',
+    id: 'undertow', name: 'Admiral Undertow', title: 'The Drowned Host · Evening II',
     glyph: '≋', life: 22,
     creed: 'The house always wins. The tide always returns.',
-    style: 'Relentless — Swift pressure down the gilded lane.',
+    style: 'The Returning Tide — his creatures strike at once.',
+  },
+  {
+    id: 'aurelia', name: 'Madame Aurelia', title: 'Keeper of the Salon · Evening III',
+    glyph: '♛', life: 24,
+    creed: 'Every lane is a wager. She merely collects.',
+    style: 'The Gilded Crown — her gilded lane strikes for triple.',
   },
 ];
 
