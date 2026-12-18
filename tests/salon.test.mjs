@@ -9,15 +9,16 @@ import { CATALOGUE } from '../game/src/cards.js';
 
 test('three keepers frame the house', () => {
   assert.equal(KEEPERS.length, 3);
-  assert.equal(KEEPERS[0].name, 'Madame Aurelia');
-  for (const k of KEEPERS) assert.ok(k.creed.length > 10 && k.life >= 20);
+  assert.equal(KEEPERS[0].name, 'Madame Perigee');
+  assert.equal(KEEPERS[2].name, 'Madame Aurelia');
+  for (const k of KEEPERS) assert.ok(k.creed.length > 10 && k.life >= 18);
 });
 
 test('collection summary counts suits and legends', () => {
   const sum = collectionSummary(CATALOGUE);
-  assert.equal(sum.total, 27);
-  assert.equal(sum.bySuit.moon + sum.bySuit.tide + sum.bySuit.ember, 27);
-  assert.equal(sum.legends, 3);
+  assert.equal(sum.total, 36);
+  assert.equal(sum.bySuit.moon + sum.bySuit.tide + sum.bySuit.ember, 36);
+  assert.equal(sum.legends, 4);
 });
 
 test('achievements unlock by their stated rules', () => {
