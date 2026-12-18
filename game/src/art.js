@@ -93,12 +93,20 @@ export function portraitSvg(card) {
     `<stop offset="0" stop-color="${suit.hue}" stop-opacity="0.5"/>`,
     `<stop offset="1" stop-color="${suit.hue}" stop-opacity="0"/></radialGradient></defs>`,
     `<rect width="100" height="100" fill="url(#sky${card.art})"/>`,
-    starField(rng, 34, '#ffeec4'),
+    // the salon arch every portrait is framed by, and a candle halo
+    `<path d="M10 100 L10 34 Q10 8 50 6 Q90 8 90 34 L90 100" fill="none" stroke="${suit.hue}" stroke-width="1.1" opacity="0.5"/>`,
+    `<path d="M15 100 L15 36 Q15 13 50 11 Q85 13 85 36 L85 100" fill="none" stroke="#e8c877" stroke-width="0.6" opacity="0.45"/>`,
+    `<circle cx="50" cy="52" r="27" fill="url(#glow${card.art})"/>`,
+    `<circle cx="50" cy="52" r="24" fill="none" stroke="${suit.hue}" stroke-width="0.7" opacity="0.55"/>`,
+    starField(rng, 44, '#ffeec4'),
     constellation(rng, suit.hue),
     suitMotif(card.suit, rng, suit.hue),
     `<ellipse cx="50" cy="${horizon + 16}" rx="52" ry="17" fill="url(#glow${card.art})"/>`,
     `<path d="M0 ${horizon + 8} Q50 ${horizon - 4} 100 ${horizon + 8} L100 100 L0 100 Z" fill="#0d0a20" opacity="0.88"/>`,
-    `<path d="${figure}" fill="#070512" stroke="${suit.hue}" stroke-width="0.9" stroke-opacity="0.65"/>`,
+    `<path d="${figure}" fill="#070512" stroke="${suit.hue}" stroke-width="1.1" stroke-opacity="0.85"/>`,
+    // twin candles flanking the figure, flames lit
+    `<g opacity="0.95"><rect x="12" y="76" width="3" height="14" fill="#e8dcc0"/><ellipse cx="13.5" cy="72" rx="2.4" ry="4" fill="#ffcf7a"/>` +
+    `<rect x="85" y="76" width="3" height="14" fill="#e8dcc0"/><ellipse cx="86.5" cy="72" rx="2.4" ry="4" fill="#ffcf7a"/></g>`,
     `</svg>`,
   ].join('');
 }
