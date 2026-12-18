@@ -133,7 +133,8 @@
   .energy .lab{font-size:13px; color:#cfc2a0; margin-left:5px;}
   .spacer{flex:1;}
   .hand-backs{display:flex;}
-  .hand-backs .card{width:38px; height:54px; margin-left:-14px; border-radius:6px;}
+  .hand-backs .card{width:46px; height:64px; margin-left:-16px; border-radius:7px;
+    box-shadow:0 8px 18px rgba(0,0,0,.6), 0 0 12px rgba(232,200,119,.25);}
   .deck-pile{text-align:center; font-size:12.5px; color:#cfc2a0; margin-left:14px;}
   .deck-pile .card{width:38px; height:54px; border-radius:6px; margin:0 auto 1px;}
 
@@ -172,7 +173,7 @@
   #hint{flex:1; text-align:center; font-style:italic; font-size:16px; color:#d8c9a3; min-height:22px;}
   #bell{font-size:19px; padding:11px 30px;}
 
-  #hand-row{display:flex; align-items:flex-end; gap:10px; padding:0 14px 6px; min-height:178px;}
+  #hand-row{display:flex; align-items:flex-end; gap:10px; padding:0 14px 14px; min-height:186px;}
   #hand .card{width:124px; height:174px;}
   #hand{flex:1; display:flex; justify-content:center; align-items:flex-end;}
   #hand .card{margin:0 -12px; transform-origin:50% 125%; cursor:pointer;}
@@ -216,6 +217,38 @@
   .confetti{position:fixed; top:-14px; z-index:49; width:9px; height:14px; pointer-events:none;
     animation:fall linear forwards;}
   @keyframes fall{to{transform:translateY(108vh) rotate(680deg); opacity:.15;}}
+
+  /* ---------- salon book: collection + keepers ---------- */
+  #book{position:fixed; inset:0; z-index:55; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(85% 85% at 50% 42%, rgba(26,18,66,.72), rgba(5,3,18,.92));}
+  #book-card{width:min(1120px,94vw); max-height:92vh; overflow-y:auto; border-radius:22px; padding:26px 34px 30px;
+    background:linear-gradient(170deg, rgba(48,36,104,.96), rgba(18,13,46,.97));
+    border:2px solid var(--gold); box-shadow:0 30px 80px rgba(0,0,0,.7), 0 0 60px rgba(232,200,119,.22);}
+  #book h2{font-size:40px; letter-spacing:.06em; text-align:center;
+    background:linear-gradient(180deg,#fff3cf,var(--gold) 55%,#9a742f);
+    -webkit-background-clip:text; background-clip:text; color:transparent;}
+  #book .sub{text-align:center; font-style:italic; color:#d8c9a3; margin:4px 0 16px;}
+  #keepers{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:18px;}
+  .keeper{border:1px solid rgba(201,164,76,.55); border-radius:16px; padding:14px 16px; text-align:center;
+    background:radial-gradient(80% 90% at 50% 0%, rgba(232,200,119,.16), rgba(16,12,44,.5) 80%);}
+  .keeper .glyph{font-size:38px; color:var(--gold); text-shadow:0 0 18px rgba(232,200,119,.6);}
+  .keeper .kn{font-size:20px; margin:2px 0 0;}
+  .keeper .kt{font-size:12.5px; color:#b3a6cf; font-style:italic;}
+  .keeper .kc{font-size:13.5px; color:#e6d9b8; margin:8px 0 4px; line-height:1.45;}
+  .keeper .ks{font-size:12.5px; color:#9fe8a8;}
+  #gallery{display:flex; flex-wrap:wrap; gap:12px; justify-content:center;}
+  #gallery .card{width:118px; height:166px;}
+  #gallery .card:hover{transform:translateY(-8px) scale(1.07); z-index:5;
+    box-shadow:0 22px 38px rgba(0,0,0,.65), 0 0 22px rgba(232,200,119,.5);}
+  #book-stats{display:flex; justify-content:center; gap:36px; margin:16px 0 4px; text-align:center;}
+  #book-stats .v{font-size:27px; font-weight:bold; color:#fff3cf;}
+  #book-stats .k{font-size:11.5px; letter-spacing:.2em; color:#b3a6cf; text-transform:uppercase;}
+  #achievements{display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-top:12px;}
+  #achievements span{font-size:12.5px; padding:5px 13px; border-radius:20px;
+    border:1px solid rgba(201,164,76,.5); color:#8d80ad; background:rgba(12,9,34,.7);}
+  #achievements span.got{color:#241a05; font-weight:bold;
+    background:linear-gradient(180deg,#fff3cf,var(--gold)); border-color:#ffe9b0;}
+  #book .btns{display:flex; justify-content:center; margin-top:18px;}
 </style>
 </head>
 <body>
@@ -232,6 +265,7 @@
       <button class="btn selected" data-diff="regular">Regular</button>
       <button class="btn" data-diff="high-roller">High Roller</button>
       <button class="btn primary" id="start-btn">Take Your Seat</button>
+      <button class="btn" id="book-btn">📖 The Salon Book</button>
     </div>
     <p id="howto">
       Play creatures into <b>three lanes</b> and ring the bell: they strike across their lane,
@@ -272,6 +306,19 @@
         <button class="btn" id="quit-btn">Leave Table</button>
       </div>
     </aside>
+  </section>
+
+  <!-- Salon Book: keepers, collection, achievements -->
+  <section id="book" class="hidden">
+    <div id="book-card">
+      <h2>THE SALON BOOK</h2>
+      <p class="sub">Three keepers hold the house. Twenty-seven cards bear its seal.</p>
+      <div id="keepers"></div>
+      <div id="gallery"></div>
+      <div id="book-stats"></div>
+      <div id="achievements"></div>
+      <div class="btns"><button class="btn primary" id="book-close">Close the Book</button></div>
+    </div>
   </section>
 
   <!-- End -->
