@@ -5,11 +5,16 @@
 
 import { CATALOGUE, cardById } from './cards.js';
 import {
-  newDuel, canPlay, playCard, endTurn, aiTakeTurn, LANES,
+  newDuel, canPlay, playCard, endTurn, aiTakeTurn, LANES, effectiveCost,
 } from './engine.js';
 import {
   cardEl, renderTable, renderPlayerChip, renderLegend, floatNumber, laneNode,
+  renderCampaignStrip,
 } from './ui.js';
+import {
+  EVENINGS, RELICS, newRun, currentEvening, draftOffer, relicOffer, relicById,
+  takeDraft, takeRelic, advanceRun, saveRun, loadRun, clearRun,
+} from './evenings.js';
 import { sfx, setSoundEnabled, soundEnabled } from './sound.js';
 import {
   KEEPERS, ACHIEVEMENTS, loadBook, saveBook, recordDuel, collectionSummary,
@@ -22,6 +27,7 @@ let state = null;
 let selected = null;      // hand index of the chosen card
 let busy = false;         // animation / Madame Aurelia is moving
 let difficulty = 'regular';
+let run = null;           // Three Evenings campaign run, or null for a quick duel
 
 function paint(hintText) {
   const targets = new Set();
@@ -36,12 +42,35 @@ function paint(hintText) {
   }
   renderTable(state, { selected, targets });
   renderPlayerChip(state);
+  paintCampaignStrip();
   if (hintText !== undefined) $('#hint').textContent = hintText;
+}
+
+function paintCampaignStrip() {
+  if (!run) {
+    renderCampaignStrip(
+      '<div class="ev">Quick Duel</div>' +
+      '<div>One duel, no stakes. Or begin the <span class="rule">Three Evenings</span> ' +
+      'from the title screen: beat three keepers in one run, drafting a card and a ' +
+      'relic after every win.</div>');
+    return;
+  }
+  const ev = currentEvening(run);
+  const relics = run.relics.length
+    ? `<div class="relics">${run.relics.map((id) => {
+        const r = relicById(id); return `<span title="${r.text}">${r.glyph} ${r.name}</span>`;
+      }).join('')}</div>`
+    : '<div>No relics yet — win an evening to claim one.</div>';
+  renderCampaignStrip(
+    `<div class="ev">Evening ${ev.numeral} of III — ${ev.keeper}</div>` +
+    `<div><span class="rule">${ev.ruleName}:</span> ${ev.ruleText}</div>` +
+    `<div>Your deck: ${36 + run.drafted.length} cards (${run.drafted.length} drafted)</div>` +
+    relics);
 }
 
 function defaultHint() {
   if (!state || state.winner) return '';
-  if (state.turn !== 'player') return 'Madame Aurelia considers her hand…';
+  if (state.turn !== 'player') return `${state.foe.name} considers their hand…`;
   if (selected !== null) {
     const card = cardById(state.player.hand[selected]);
     if (card.kind === 'creature') return `Choose a lane for ${card.name}.`;
@@ -95,11 +124,11 @@ async function afterAction(events, who) {
   if (state.winner) { showEnd(); return; }
   if (state.turn === 'foe' && !busy) {
     busy = true;
-    paint('Madame Aurelia considers her hand…');
+    paint(`${state.foe.name} considers their hand…`);
     await sleep(650);
     const aiEvents = aiTakeTurn(state);
     const plays = aiEvents.filter((e) => e.type.startsWith('play'));
-    if (plays.length) { sfx.play(); paint('Madame Aurelia plays.'); await sleep(750); }
+    if (plays.length) { sfx.play(); paint(`${state.foe.name} plays.`); await sleep(750); }
     await animate(aiEvents.filter((e) => !e.type.startsWith('play')), 'foe');
     busy = false;
     selected = null;
@@ -111,11 +140,11 @@ async function afterAction(events, who) {
 async function onHandClick(index) {
   if (busy || !state || state.turn !== 'player' || state.winner) return;
   const card = cardById(state.player.hand[index]);
-  if (card.cost > state.player.energy) return;
+  if (effectiveCost(state, 'player', card, state.gildedLane) > state.player.energy) return;
   if (selected === index) {
     // second click plays targetless tricks
     if (canPlay(state, 'player', index, null) && card.kind === 'trick' &&
-        !['damage', 'freeze', 'buff'].includes(card.effect)) {
+        !['damage', 'freeze', 'buff'].includes(card.effect)) { // sweep/rally included
       selected = null;
       const events = playCard(state, 'player', index, null);
       sfx.trick();
@@ -161,12 +190,27 @@ function showEnd() {
   const end = $('#end');
   end.classList.remove('hidden');
   end.classList.toggle('loss', !won);
-  $('#end-title').textContent = state.winner === 'draw' ? 'A DRAWN SALON' : won ? 'VICTORY' : 'DEFEAT';
-  $('#end-verdict').textContent = won
-    ? 'Madame Aurelia inclines her head. “The salon is yours — this evening.”'
-    : state.winner === 'draw'
-      ? 'Both candles gutter out together. The house calls it even.'
-      : 'The house collects. “Do come again,” she says, already shuffling.';
+  const champion = run && won && run.evening >= EVENINGS.length - 1;
+  $('#end-eyebrow').textContent = champion
+    ? 'The Three Evenings are yours'
+    : run ? `Evening ${currentEvening(run).numeral} of III is decided` : 'The duel is decided';
+  $('#end-title').textContent = champion ? 'CHAMPION OF THE SALON'
+    : state.winner === 'draw' ? 'A DRAWN SALON' : won ? 'VICTORY' : 'DEFEAT';
+  $('#end-verdict').textContent = champion
+    ? 'Three keepers bowed, three evenings taken. Madame Aurelia lights the last candle for you.'
+    : won && run
+      ? `${state.foe.name} bows. The salon offers a prize before Evening ${EVENINGS[run.evening + 1].numeral}.`
+      : won
+        ? 'Madame Aurelia inclines her head. “The salon is yours — this evening.”'
+        : state.winner === 'draw'
+          ? 'Both candles gutter out together. The house calls it even.'
+          : run
+            ? `The run ends at Evening ${currentEvening(run).numeral}. The house keeps your drafted cards.`
+            : 'The house collects. “Do come again,” she says, already shuffling.';
+  $('#rematch-btn').textContent = champion ? 'Begin a New Run'
+    : run && won ? 'Claim Your Prize ✦'
+    : run ? 'Begin a New Run' : 'Demand a Rematch';
+  $('#lobby-btn').textContent = run && !champion ? 'Abandon the Run' : 'Return to the Salon';
   const stats = [
     [state.round, 'Rounds'],
     [state.stats.playerDamage, 'Damage dealt'],
@@ -203,20 +247,109 @@ function confetti() {
 }
 
 function startDuel(seed) {
+  run = null;
   state = newDuel(seed, { difficulty });
   selected = null;
   busy = false;
   $('#title').classList.add('hidden');
   $('#end').classList.add('hidden');
+  $('#draft').classList.add('hidden');
   $('#table').classList.remove('hidden');
   paint(defaultHint());
   sfx.draw();
+}
+
+// — The Three Evenings: one run, three keepers, draft + relic between —
+function startCampaign(seed) {
+  run = loadRun(window.localStorage) || newRun(seed);
+  startEvening(seed);
+}
+function startEvening(seed) {
+  const ev = currentEvening(run);
+  state = newDuel(seed + run.evening * 1009, {
+    difficulty, foeName: ev.keeper, foeLife: ev.foeLife, playerLife: ev.playerLife,
+    keeperRule: ev.rule, suitBias: ev.suitBias,
+    drafted: run.drafted, relics: run.relics,
+  });
+  state.foe.role = ev.title;
+  state.eveningLabel = `Evening ${ev.numeral}`;
+  state.log.unshift(`Evening ${ev.numeral}: ${ev.keeper}, ${ev.title}. ${ev.ruleName} — ${ev.ruleText}`);
+  selected = null;
+  busy = false;
+  $('#title').classList.add('hidden');
+  $('#end').classList.add('hidden');
+  $('#draft').classList.add('hidden');
+  $('#table').classList.remove('hidden');
+  saveRun(window.localStorage, run);
+  paint(ev.intro);
+  sfx.draw();
+}
+
+function eveningTrack(doneThrough, nowIndex) {
+  return EVENINGS.map((ev, i) => {
+    const cls = i <= doneThrough ? 'done' : i === nowIndex ? 'now' : '';
+    const mark = i <= doneThrough ? '✦ ' : '';
+    return `<div class="step ${cls}">${mark}Evening ${ev.numeral} · ${ev.keeper}</div>`;
+  }).join('');
+}
+
+// Win an evening: draft 1 of 3 cards into your deck, then claim a relic.
+function showDraft() {
+  $('#end').classList.add('hidden');
+  $('#draft').classList.remove('hidden');
+  $('#draft-eyebrow').textContent = `Evening ${currentEvening(run).numeral} won — the salon rewards you`;
+  $('#draft-title').textContent = 'DRAFT A CARD';
+  $('#draft-sub').textContent =
+    'Keep one card. It joins your deck for every evening still to come.';
+  $('#evening-track').innerHTML = eveningTrack(run.evening, run.evening + 1);
+  const choices = $('#draft-choices');
+  choices.replaceChildren(...draftOffer(run).map((id) => {
+    const card = cardById(id);
+    const wrap = document.createElement('div');
+    wrap.className = 'choice';
+    wrap.appendChild(cardEl(card));
+    const pick = document.createElement('div');
+    pick.className = 'pick';
+    pick.textContent = `✦ Draft ${card.name}`;
+    wrap.appendChild(pick);
+    wrap.addEventListener('click', () => {
+      run = takeDraft(run, id);
+      sfx.trick();
+      showRelicOffer();
+    });
+    return wrap;
+  }));
+}
+function showRelicOffer() {
+  $('#draft-eyebrow').textContent = 'One more courtesy of the house';
+  $('#draft-title').textContent = 'CLAIM A RELIC';
+  $('#draft-sub').textContent =
+    'A passive rule that bends every duel left in this run. Choose well.';
+  $('#evening-track').innerHTML = eveningTrack(run.evening, run.evening + 1);
+  const choices = $('#draft-choices');
+  choices.replaceChildren(...relicOffer(run).map((id) => {
+    const relic = relicById(id);
+    const wrap = document.createElement('div');
+    wrap.className = 'choice';
+    wrap.innerHTML =
+      `<div class="relic-choice"><div class="glyph">${relic.glyph}</div>` +
+      `<div class="rn">${relic.name}</div><div class="rt">${relic.text}</div>` +
+      `<div class="rd">${relic.detail}</div></div>` +
+      `<div class="pick">✦ Claim ${relic.name}</div>`;
+    wrap.addEventListener('click', () => {
+      run = advanceRun(takeRelic(run, id));
+      sfx.victory();
+      startEvening(run.seed + run.wins * 733);
+    });
+    return wrap;
+  }));
 }
 
 function toTitle() {
   state = null;
   $('#table').classList.add('hidden');
   $('#end').classList.add('hidden');
+  $('#draft').classList.add('hidden');
   $('#title').classList.remove('hidden');
 }
 
@@ -259,68 +392,84 @@ function slot(name, power, health, keywords, ready = true) {
     wardUp: card.keywords.includes('ward'), frozen: false, justPlayed: false,
   };
 }
+function stageRun() {
+  // A mid-campaign run for screenshots: Evening II, one draft, two relics.
+  run = { seed: 7, evening: 1, drafted: [byName('Phoenix Usher')],
+          relics: ['brass-bell', 'marked-deck'], wins: 1, over: false, champion: false };
+}
 function stageTable(seed) {
-  startDuel(seed);
+  stageRun();
+  startEvening(seed);
   state.round = 5;
   state.gildedLane = 1;
-  state.player.life = 14;
-  state.foe.life = 11;
+  state.player.life = 15;
+  state.foe.life = 13;
   state.player.maxEnergy = 6; state.player.energy = 5;
   state.foe.maxEnergy = 5; state.foe.energy = 2;
   state.foe.lanes = [
     slot('Velvet Astronomer', 2, 4),
     slot('Furnace Widow', 3, 4),
-    slot('Brine Page', 2, 1),
+    slot('Pearl Diver', 2, 3),
   ];
   state.player.lanes = [
-    slot('Moth Confessor', 3, 2),
+    slot('Sister of Bells', 4, 6),
     slot('Gilded Pyromancer', 5, 3),
     slot('Oyster Banker', 1, 4),
   ];
   state.player.hand = [
-    byName('Current Dancer'), byName('Champagne Sabre'), byName('Madame Perigee'),
-    byName('Spark of Scandal'), byName('Admiral Undertow'),
+    byName('Current Dancer'), byName('Champagne Sabre'), byName('Phoenix Usher'),
+    byName('Returning Wave'), byName('Admiral Undertow'),
   ];
   state.foe.hand = [byName('Ash Duelist'), byName('Hushed Confession'),
     byName('Cinder Footman'), byName('Velvet Astronomer'), byName('Brine Page')];
   state.player.suitsPlayedThisTurn = { ember: 1 };
   state.log = [
+    'Evening II: Admiral Undertow, The Drowned Host. His creatures strike the turn they arrive.',
     'Round 5. The gilded lane moves to lane 2.',
-    'Madame Aurelia plays Furnace Widow (3/4) in lane 2.',
-    'Gilded Pyromancer resonates with the ember suit (+1).',
-    'Your move — lane 2 is gilded: its strike counts double.',
+    'Admiral Undertow plays Furnace Widow (3/4) in lane 2 — Swift, by house rule.',
+    'Gilded Pyromancer resonates with the ember suit (+2, Marked Deck).',
+    'Your move — lane 2 is gilded: 12 DMG with the Brass Bell.',
   ];
-  selected = 1; // Champagne Sabre chosen, her creatures glow
-  paint('Choose her creature for Champagne Sabre — or ring the bell and strike.');
-  // Frozen mid-action numbers so the still frame tells the story:
-  // the gilded Pyromancer just struck for double, resonance paid out.
-  const foeLane = laneNode('foe', 1);
-  if (foeLane) floatNumber(foeLane, '−10', 'var(--danger)', true);
-  const myLane = laneNode('player', 1);
-  if (myLane) floatNumber(myLane, 'GILDED ×2', 'var(--gold)', true);
+  selected = 1; // Champagne Sabre chosen, his creatures glow
+  paint('Choose his creature for Champagne Sabre — or ring the bell: the gilded lane strikes for 12.');
+}
+function stageDraft(seed) {
+  stageRun();
+  run.evening = 0;
+  run.drafted = [];
+  run.relics = ['brass-bell'];
+  startEvening(seed);
+  showDraft();
 }
 function stageEnd(seed, won) {
   stageTable(seed);
   selected = null;
+  if (won) { // champion frame: all three evenings taken
+    run.evening = 2;
+    state.foe.name = 'Madame Aurelia';
+    state.foe.role = 'Keeper of the Salon';
+    state.eveningLabel = 'Evening III';
+  }
   state.round = 8;
   state.foe.life = won ? 0 : 9;
-  state.player.life = won ? 7 : 0;
+  state.player.life = won ? 9 : 0;
   state.winner = won ? 'player' : 'foe';
   state.phase = 'over';
-  state.stats = { playerDamage: won ? 23 : 12, foeDamage: won ? 13 : 21, cardsPlayed: 31 };
+  state.stats = { playerDamage: won ? 26 : 12, foeDamage: won ? 13 : 21, cardsPlayed: 34,
+                  maxGildedStrike: 12, resonanceCount: 4, wagerWon: true };
   paint('');
   showEnd();
 }
 
 function titleFan() {
   const fan = $('#title-fan');
-  const picks = ['Madame Perigee', 'Admiral Undertow', 'The Last Sommelier',
-                 'Moth Confessor', 'Gilded Pyromancer'];
+  const picks = ['Madame Perigee', 'Phoenix Usher', 'The Last Sommelier',
+                 'Admiral Undertow', 'Sister of Bells'];
   fan.replaceChildren(...picks.map((name, i) => {
     const el = cardEl(cardById(byName(name)), null, 'mini');
-    el.style.transform = `rotate(${(i - 2) * 7}deg) translateY(${Math.abs(i - 2) * 9}px)`;
-    el.style.width = '124px';
-    el.style.height = '174px';
+    el.style.transform = `rotate(${(i - 2) * 4.5}deg) translateY(${Math.abs(i - 2) * 6}px)`;
+    el.style.width = '126px';
+    el.style.height = '177px';
     return el;
   }));
 }
@@ -338,6 +487,8 @@ function boot() {
   });
   $('#start-btn').addEventListener('click', () =>
     startDuel(Math.floor(Math.random() * 1e9)));
+  $('#campaign-btn').addEventListener('click', () =>
+    startCampaign(Math.floor(Math.random() * 1e9)));
   $('#book-btn').addEventListener('click', openBook);
   $('#book-close').addEventListener('click', closeBook);
   $('#book').addEventListener('click', (e) => { if (e.target.id === 'book') closeBook(); });
@@ -357,9 +508,21 @@ function boot() {
     if (e.key >= '1' && e.key <= '7') onHandClick(Number(e.key) - 1);
     if (e.key === 'Escape') { selected = null; if (state) paint(defaultHint()); }
   });
-  $('#rematch-btn').addEventListener('click', () =>
-    startDuel(Math.floor(Math.random() * 1e9)));
-  $('#lobby-btn').addEventListener('click', toTitle);
+  $('#rematch-btn').addEventListener('click', () => {
+    if (run && state && state.winner === 'player' && run.evening < EVENINGS.length - 1) {
+      showDraft();
+    } else if (run) {
+      clearRun(window.localStorage);
+      run = newRun(Math.floor(Math.random() * 1e9));
+      startEvening(run.seed);
+    } else {
+      startDuel(Math.floor(Math.random() * 1e9));
+    }
+  });
+  $('#lobby-btn').addEventListener('click', () => {
+    if (run) { clearRun(window.localStorage); run = null; }
+    toTitle();
+  });
   $('#quit-btn').addEventListener('click', toTitle);
   $('#sound-btn').addEventListener('click', (e) => {
     setSoundEnabled(!soundEnabled());
@@ -370,6 +533,7 @@ function boot() {
   const shot = params.get('shot');
   const seed = Number(params.get('seed') || 7);
   if (shot === 'table') stageTable(seed);
+  else if (shot === 'draft') stageDraft(seed);
   else if (shot === 'win') stageEnd(seed, true);
   else if (shot === 'loss') stageEnd(seed, false);
   // shot=title (or none): the title screen is already up
