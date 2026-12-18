@@ -18,6 +18,9 @@ export const KEYWORDS = {
   thorn:  'Thorn — attackers take 1 damage back.',
   ward:   'Ward — ignores the first damage it would take.',
   gilded: 'Gilded lane — the creature holding it strikes for double.',
+  resonance: 'Resonance — second card of a suit in a turn gains +1.',
+  sweep: 'Sweep — a trick that strikes every opposing creature.',
+  rally: 'Rally — a trick that raises every creature you hold.',
 };
 
 let nextId = 1;
@@ -30,8 +33,9 @@ function trick(name, suit, cost, rarity, effect, amount, flavour, art) {
            effect, amount, flavour, art };
 }
 
-// 27 unique cards; a duelling deck takes one copy of each creature and
-// trick below except the three house legends, which appear once by law.
+// 36 unique cards — twelve per suit. A duelling deck takes one copy of
+// each; in the Three Evenings campaign, drafted cards join your deck
+// as extra copies and keeper decks lean into their own suit.
 export const CATALOGUE = [
   // — Moon: patience, wards and theft of tempo —
   creature('Pale Usher',        'moon', 1, 1, 2, 'common', ['ward'],        'He seats late guests beside their regrets.', 11),
@@ -67,6 +71,17 @@ export const CATALOGUE = [
   creature('Clockwork Croupier', 'moon', 3, 3, 3, 'rare',  ['guard'],      'He deals at exactly sixty beats a minute.', 179),
   creature('Mirror Attendant',  'tide', 4, 4, 5, 'rare',  ['ward'],       'She reflects your best angle back at you.', 181),
   trick('The House Wagers',     'ember', 3, 'rare',  'wager', 0,  'Stake 3 life. Win the next exchange, gain 6.', 191),
+
+  // — The second dealing: nine cards the keepers kept face-down —
+  creature('Lantern Archivist', 'moon', 2, 1, 3, 'common', ['ward'],       'She files every shadow by candlelight.', 197),
+  creature('Sister of Bells',   'moon', 5, 4, 6, 'rare',   ['guard','drain'],'When she rings, the whole salon listens.', 199),
+  trick('Moonlit Audit',       'moon', 3, 'rare',   'draw', 3,   'Three secrets, reconciled at midnight.', 211),
+  creature('Pearl Diver',       'tide', 2, 2, 3, 'common', ['swift'],      'Down for pearls, up for applause.', 223),
+  creature("Leviathan's Secretary",'tide', 5, 5, 5, 'rare', ['thorn','ward'],'She schedules the deep. It keeps her hours.', 227),
+  trick('Returning Wave',      'tide', 4, 'rare',   'sweep', 2,  'The tide collects from every lane at once.', 229),
+  creature('Gilded Fencer',     'ember', 3, 4, 2, 'common', ['swift'],      'Her riposte is already gilded.', 233),
+  creature('Phoenix Usher',     'ember', 6, 6, 4, 'legend', ['swift','drain'],'He has shown guests to this seat before. In other centuries.', 239),
+  trick('Encore of Ashes',     'ember', 3, 'rare',   'rally', 1,  'Every creature you hold rises for one more bow.', 241),
 ];
 
 export function cardById(id) {
@@ -74,9 +89,17 @@ export function cardById(id) {
 }
 
 // A duelling deck: the full catalogue, shuffled by the caller's rng.
-// Both duelists draw from the same catalogue — the salon is fair that way.
-export function buildDeck(rng) {
+// Campaign decks bend it: `extras` are drafted card ids added as extra
+// copies; `suitBias` duplicates that suit's commons and rares, so a
+// keeper's deck leans into the suit they rule.
+export function buildDeck(rng, options = {}) {
   const deck = CATALOGUE.map((c) => c.id);
+  for (const id of options.extras || []) deck.push(id);
+  if (options.suitBias) {
+    for (const card of CATALOGUE) {
+      if (card.suit === options.suitBias && card.rarity !== 'legend') deck.push(card.id);
+    }
+  }
   for (let i = deck.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [deck[i], deck[j]] = [deck[j], deck[i]];
