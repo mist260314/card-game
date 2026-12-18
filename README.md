@@ -13,7 +13,9 @@ playing two cards of one suit in a turn grants resonance, and the house will eve
 let you wager your own life on the next exchange. Reduce her 20 life to nothing
 before she reduces yours. Three difficulties, synthesized WebAudio sound, and
 every card portrait painted procedurally as an SVG constellation — no image or
-audio files, no network requests, no build step.
+audio files, no network requests, no build step. The **Salon Book** (title
+screen) holds the three house keepers, the full 27-card collection gallery,
+your win–loss record and eight achievements, persisted locally.
 
 ## How to play
 
