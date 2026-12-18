@@ -11,6 +11,9 @@ import {
   cardEl, renderTable, renderPlayerChip, renderLegend, floatNumber, laneNode,
 } from './ui.js';
 import { sfx, setSoundEnabled, soundEnabled } from './sound.js';
+import {
+  KEEPERS, ACHIEVEMENTS, loadBook, saveBook, recordDuel, collectionSummary,
+} from './salon.js';
 
 const $ = (sel) => document.querySelector(sel);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -173,6 +176,15 @@ function showEnd() {
   $('#end-stats').innerHTML = stats
     .map(([v, k]) => `<div class="st"><div class="v">${v}</div><div class="k">${k}</div></div>`)
     .join('');
+  if (!new URLSearchParams(location.search).get('shot')) {
+    const book = recordDuel(loadBook(window.localStorage), {
+      won, difficulty, lifeLeft: Math.max(0, state.player.life),
+      maxGildedStrike: state.stats.maxGildedStrike || 0,
+      resonanceCount: state.stats.resonanceCount || 0,
+      wagerWon: !!state.stats.wagerWon, rangBell: true,
+    });
+    saveBook(window.localStorage, book);
+  }
   if (won) { sfx.victory(); confetti(); } else sfx.defeat();
 }
 
@@ -208,6 +220,35 @@ function toTitle() {
   $('#title').classList.remove('hidden');
 }
 
+// — The Salon Book: keepers, the full 27-card collection, achievements —
+function renderBook() {
+  $('#keepers').replaceChildren(...KEEPERS.map((k) => {
+    const el = document.createElement('div');
+    el.className = 'keeper';
+    el.innerHTML = `<div class="glyph">${k.glyph}</div><div class="kn">${k.name}</div>` +
+      `<div class="kt">${k.title} · ${k.life} life</div>` +
+      `<p class="kc">“${k.creed}”</p><div class="ks">${k.style}</div>`;
+    return el;
+  }));
+  $('#gallery').replaceChildren(...CATALOGUE.map((card) => cardEl(card)));
+  const book = loadBook(window.localStorage);
+  const sum = collectionSummary(CATALOGUE);
+  $('#book-stats').innerHTML =
+    `<div><div class="v">${sum.total}</div><div class="k">Cards in the house</div></div>` +
+    `<div><div class="v">${sum.legends}</div><div class="k">Legends</div></div>` +
+    `<div><div class="v">${book.wins}–${book.losses}</div><div class="k">Your record</div></div>` +
+    `<div><div class="v">${book.unlocked.length}/${ACHIEVEMENTS.length}</div><div class="k">Achievements</div></div>`;
+  $('#achievements').replaceChildren(...ACHIEVEMENTS.map((a) => {
+    const el = document.createElement('span');
+    el.textContent = `${book.unlocked.includes(a.id) ? '✦' : '·'} ${a.name}`;
+    el.title = a.how;
+    if (book.unlocked.includes(a.id)) el.className = 'got';
+    return el;
+  }));
+}
+function openBook() { renderBook(); $('#book').classList.remove('hidden'); sfx.select(); }
+function closeBook() { $('#book').classList.add('hidden'); }
+
 // — Screenshot staging: deterministic, rich mid-duel scenes —
 function byName(name) { return CATALOGUE.find((c) => c.name === name).id; }
 function slot(name, power, health, keywords, ready = true) {
@@ -234,13 +275,14 @@ function stageTable(seed) {
   state.player.lanes = [
     slot('Moth Confessor', 3, 2),
     slot('Gilded Pyromancer', 5, 3),
-    null,
+    slot('Oyster Banker', 1, 4),
   ];
   state.player.hand = [
     byName('Current Dancer'), byName('Champagne Sabre'), byName('Madame Perigee'),
-    byName('Spark of Scandal'), byName('Oyster Banker'),
+    byName('Spark of Scandal'), byName('Admiral Undertow'),
   ];
-  state.foe.hand = [byName('Ash Duelist'), byName('Hushed Confession'), byName('Cinder Footman')];
+  state.foe.hand = [byName('Ash Duelist'), byName('Hushed Confession'),
+    byName('Cinder Footman'), byName('Velvet Astronomer'), byName('Brine Page')];
   state.player.suitsPlayedThisTurn = { ember: 1 };
   state.log = [
     'Round 5. The gilded lane moves to lane 2.',
@@ -250,6 +292,12 @@ function stageTable(seed) {
   ];
   selected = 1; // Champagne Sabre chosen, her creatures glow
   paint('Choose her creature for Champagne Sabre — or ring the bell and strike.');
+  // Frozen mid-action numbers so the still frame tells the story:
+  // the gilded Pyromancer just struck for double, resonance paid out.
+  const foeLane = laneNode('foe', 1);
+  if (foeLane) floatNumber(foeLane, '−10', 'var(--danger)', true);
+  const myLane = laneNode('player', 1);
+  if (myLane) floatNumber(myLane, 'GILDED ×2', 'var(--gold)', true);
 }
 function stageEnd(seed, won) {
   stageTable(seed);
@@ -290,6 +338,9 @@ function boot() {
   });
   $('#start-btn').addEventListener('click', () =>
     startDuel(Math.floor(Math.random() * 1e9)));
+  $('#book-btn').addEventListener('click', openBook);
+  $('#book-close').addEventListener('click', closeBook);
+  $('#book').addEventListener('click', (e) => { if (e.target.id === 'book') closeBook(); });
   $('#bell').addEventListener('click', onBell);
   $('#hand').addEventListener('click', (e) => {
     const node = e.target.closest('.card');
