@@ -28,13 +28,13 @@ function place(state, who, lane, name, overrides = {}) {
   };
 }
 
-test('catalogue: 27 original cards across three suits', () => {
+test('catalogue: 36 original cards, twelve per suit', () => {
   const stats = deckStats();
-  assert.equal(stats.size, 27);
+  assert.equal(stats.size, 36);
   assert.deepEqual(Object.keys(stats.bySuit).sort(), ['ember', 'moon', 'tide']);
-  for (const suit of Object.keys(SUITS)) assert.ok(stats.bySuit[suit] >= 8);
-  assert.ok(stats.byKind.creature >= 15 && stats.byKind.trick >= 9);
-  assert.equal(stats.byRarity.legend, 3);
+  for (const suit of Object.keys(SUITS)) assert.equal(stats.bySuit[suit], 12);
+  assert.ok(stats.byKind.creature >= 20 && stats.byKind.trick >= 12);
+  assert.equal(stats.byRarity.legend, 4);
   const names = new Set(CATALOGUE.map((c) => c.name));
   assert.equal(names.size, CATALOGUE.length, 'every card name is unique');
   for (const card of CATALOGUE) {
